@@ -646,6 +646,23 @@ render_html("""
         line-height: 1.55 !important;
         text-align: center !important;
     }
+
+    /* Navigation Buttons (Prev / Next) */
+    div[data-testid="stButton"] > button {
+        border: 1px solid #CBD5E1 !important;
+        background-color: #FFFFFF !important;
+        color: #0F172A !important;
+        font-weight: 700 !important;
+        border-radius: 8px !important;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05) !important;
+        transition: all 0.15s ease-in-out !important;
+    }
+    div[data-testid="stButton"] > button:hover:not(:disabled) {
+        border-color: #0284C7 !important;
+        background-color: #F0F9FF !important;
+        color: #0284C7 !important;
+        transform: translateY(-1px) !important;
+    }
 </style>
 """)
 
@@ -1044,7 +1061,7 @@ def main():
     # Process all uploaded files
     batch_records = []
     with st.spinner(f"Analyzing {len(file_items)} patient radiograph(s)..."):
-        for f_bytes, f_name in file_items:
+        for idx, (f_bytes, f_name) in enumerate(file_items):
             f_ext = Path(f_name).suffix.lower()
             try:
                 if f_ext == ".dcm":
@@ -1055,9 +1072,7 @@ def main():
                     continue
 
                 prediction = model_wrapper.predict(tensor)
-                pid = meta.get("patient_id")
-                if not pid or pid == "Anonymous Patient":
-                    pid = Path(f_name).stem
+                pid = f"P{idx + 1}"
 
                 batch_records.append({
                     "patient_id": pid,
@@ -1168,20 +1183,40 @@ def main():
     st.markdown('<h3 style="font-size:1.35rem; font-weight:800; color:#0F172A; margin-top:0.5rem; margin-bottom:0.25rem;">🔍 Individual Radiograph Inspection &amp; Doctor Advisory</h3>', unsafe_allow_html=True)
     st.markdown('<p style="font-size:0.9rem; color:#475569; margin-bottom:0.75rem;">Examine localized lung infiltrates (Grad-CAM), thermal activity overlays, and personalized clinical guidance.</p>', unsafe_allow_html=True)
 
+    # Initialize active scan index in session state
+    if "active_scan_idx" not in st.session_state:
+        st.session_state.active_scan_idx = 0
+    if st.session_state.active_scan_idx >= total_count or st.session_state.active_scan_idx < 0:
+        st.session_state.active_scan_idx = 0
+
     if total_count > 1:
-        scan_labels = [
-            f"{i+1}. Patient: {r['patient_id']} | Image: {r['image_name']} | Result: {r['result_text']} (Density: {r['density_index']:.3f})"
-            for i, r in enumerate(batch_records)
-        ]
-        chosen_idx = st.selectbox(
-            "Select scan to inspect in detail:",
-            options=list(range(total_count)),
-            format_func=lambda idx: scan_labels[idx],
-            label_visibility="collapsed",
-        )
-        active_record = batch_records[chosen_idx]
-    else:
-        active_record = batch_records[0]
+        col_top_prev, col_top_sel, col_top_next = st.columns([1.2, 4.0, 1.2])
+        with col_top_prev:
+            if st.button("⬅️ Prev", key="btn_prev_top", disabled=(st.session_state.active_scan_idx <= 0), use_container_width=True):
+                st.session_state.active_scan_idx = max(0, st.session_state.active_scan_idx - 1)
+                st.rerun()
+        with col_top_sel:
+            scan_labels = [
+                f"{r['patient_id']} • {r['image_name']} ({r['result_text']} | Density: {r['density_index']:.3f})"
+                for r in batch_records
+            ]
+            selected_i = st.selectbox(
+                "Select scan to inspect in detail:",
+                options=list(range(total_count)),
+                index=st.session_state.active_scan_idx,
+                format_func=lambda idx: scan_labels[idx],
+                label_visibility="collapsed",
+                key=f"select_scan_top_{st.session_state.active_scan_idx}",
+            )
+            if selected_i != st.session_state.active_scan_idx:
+                st.session_state.active_scan_idx = selected_i
+                st.rerun()
+        with col_top_next:
+            if st.button("Next ➡️", key="btn_next_top", disabled=(st.session_state.active_scan_idx >= total_count - 1), use_container_width=True):
+                st.session_state.active_scan_idx = min(total_count - 1, st.session_state.active_scan_idx + 1)
+                st.rerun()
+
+    active_record = batch_records[st.session_state.active_scan_idx]
 
     # Active scan details
     active_tensor = active_record["input_tensor"]
@@ -1278,7 +1313,29 @@ def main():
 
     # 10. Interactive Visualizer: Specific Affected Region & Heatmaps
     st.markdown('<h3 style="font-size:1.35rem; font-weight:800; color:#0F172A; margin-top:0.75rem; margin-bottom:0.35rem;">🫁 Visual Lung Inspection</h3>', unsafe_allow_html=True)
-    st.markdown(f'<p style="font-size:0.92rem; color:#475569; margin-bottom:1rem;">Viewing analysis for <b>{active_pid}</b> (<code>{active_name}</code>).</p>', unsafe_allow_html=True)
+
+    if total_count > 1:
+        col_vp, col_vm, col_vn = st.columns([1.3, 3.8, 1.3])
+        with col_vp:
+            if st.button("⬅️ Prev Scan", key="btn_prev_vis", disabled=(st.session_state.active_scan_idx <= 0), use_container_width=True):
+                st.session_state.active_scan_idx = max(0, st.session_state.active_scan_idx - 1)
+                st.rerun()
+        with col_vm:
+            vis_badge = '<span style="color:#DC2626; font-weight:800;">🔴 POSITIVE</span>' if active_pred.is_positive else '<span style="color:#059669; font-weight:800;">🟢 NEGATIVE</span>'
+            st.markdown(
+                f'<div style="text-align:center; padding:0.45rem 0.75rem; background:#F8FAFC; border:1px solid #CBD5E1; border-radius:10px; color:#0F172A; font-size:0.92rem;">'
+                f'Patient <b>{active_pid}</b> ({st.session_state.active_scan_idx + 1} of {total_count}) &nbsp;•&nbsp; '
+                f'<code>{active_name}</code> &nbsp;•&nbsp; {vis_badge}'
+                f'</div>',
+                unsafe_allow_html=True
+            )
+        with col_vn:
+            if st.button("Next Scan ➡️", key="btn_next_vis", disabled=(st.session_state.active_scan_idx >= total_count - 1), use_container_width=True):
+                st.session_state.active_scan_idx = min(total_count - 1, st.session_state.active_scan_idx + 1)
+                st.rerun()
+        st.markdown('<div style="margin-bottom:0.75rem;"></div>', unsafe_allow_html=True)
+    else:
+        st.markdown(f'<p style="font-size:0.92rem; color:#475569; margin-bottom:1rem;">Viewing analysis for <b>{active_pid}</b> (<code>{active_name}</code>).</p>', unsafe_allow_html=True)
 
     tab_zones, tab_heat, tab_orig = st.tabs([
         "🎯 Specific Affected Region (Clear Highlight)",
@@ -1359,9 +1416,28 @@ def main():
             st.write("**File Name:**", active_name)
             st.write("**Scan Format:**", active_meta.get("format", "Radiograph"))
             st.write("**Native Dimensions:**", active_meta.get("dimensions", "N/A"))
-            st.write("**Patient ID:**", active_meta.get("patient_id", "Anonymous"))
+            st.write("**Patient ID:**", active_pid)
             st.write("**Projection:**", active_meta.get("view_position", "Standard Chest PA"))
         render_html('</div>')
+
+    if total_count > 1:
+        col_bot_p, col_bot_m, col_bot_n = st.columns([1.3, 3.8, 1.3])
+        with col_bot_p:
+            if st.button("⬅️ Previous Radiograph", key="btn_prev_bot", disabled=(st.session_state.active_scan_idx <= 0), use_container_width=True):
+                st.session_state.active_scan_idx = max(0, st.session_state.active_scan_idx - 1)
+                st.rerun()
+        with col_bot_m:
+            st.markdown(
+                f'<div style="text-align:center; padding:0.45rem; color:#475569; font-size:0.88rem; font-weight:600;">'
+                f'Radiograph {st.session_state.active_scan_idx + 1} of {total_count} &nbsp;•&nbsp; Patient {active_pid}'
+                f'</div>',
+                unsafe_allow_html=True
+            )
+        with col_bot_n:
+            if st.button("Next Radiograph ➡️", key="btn_next_bot", disabled=(st.session_state.active_scan_idx >= total_count - 1), use_container_width=True):
+                st.session_state.active_scan_idx = min(total_count - 1, st.session_state.active_scan_idx + 1)
+                st.rerun()
+        st.markdown('<div style="margin-bottom:1.25rem;"></div>', unsafe_allow_html=True)
 
     # 11. Personalized Doctor Advice & Visiting Recommendations
     # Constructing as a single HTML string with NO internal blank lines to ensure 100% clean rendering

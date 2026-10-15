@@ -413,10 +413,10 @@ def main():
     samples_dir = DATA_DIR / "sample_images"
     
     test_cases = [
-        ("Patient-PNEU-01", samples_dir / "pneumonia" / "pneumonia_01_square_1024x1024_severe_pneumonia.png"),
-        ("Patient-NORM-01", samples_dir / "normal" / "normal_01_square_1024x1024_clear_normal.png"),
-        ("Patient-PNEU-02", samples_dir / "pneumonia" / "pneumonia_02_portrait_768x1024_dense_opacity.jpg"),
-        ("Patient-NORM-02", samples_dir / "normal" / "normal_02_portrait_800x1024_healthy_normal.jpg"),
+        ("P1", samples_dir / "pneumonia" / "pneumonia_01_square_1024x1024_severe_pneumonia.png"),
+        ("P2", samples_dir / "normal" / "normal_01_square_1024x1024_clear_normal.png"),
+        ("P3", samples_dir / "pneumonia" / "pneumonia_02_portrait_768x1024_dense_opacity.jpg"),
+        ("P4", samples_dir / "normal" / "normal_02_portrait_800x1024_healthy_normal.jpg"),
     ]
 
     batch_records = []
