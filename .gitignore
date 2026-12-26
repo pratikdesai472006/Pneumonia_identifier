@@ -26,6 +26,7 @@ wheels/
 
 # Jupyter Notebook checkpoints
 .ipynb_checkpoints
+.pytest_cache/
 
 # Environment variables & credentials
 .env
